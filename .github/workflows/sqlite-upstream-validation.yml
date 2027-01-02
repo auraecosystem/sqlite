@@ -1,0 +1,63 @@
+name: SQLite upstream 3.55.0 validation
+
+on:
+  push:
+    branches:
+      - aura/sqlite-3.55.0-validation
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sqlite-upstream-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build and regression test SQLite 3.55.0
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Install build and test prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes build-essential tcl-dev unzip curl python3
+
+      - name: Download official SQLite source archive
+        run: |
+          curl --fail --location --retry 3 \
+            https://www.sqlite.org/2026/sqlite-src-3550000.zip \
+            --output sqlite-src-3550000.zip
+
+      - name: Verify official source archive SHA3-256
+        env:
+          EXPECTED_SHA3: 1f452f4ec87773effe57e6cb21a437383b90837d4ad68873de3cecca3c193f0f
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import os
+          from pathlib import Path
+
+          archive = Path("sqlite-src-3550000.zip")
+          actual = hashlib.sha3_256(archive.read_bytes()).hexdigest()
+          expected = os.environ["EXPECTED_SHA3"]
+          print(f"SQLite source archive SHA3-256: {actual}")
+          if actual != expected:
+              raise SystemExit("SQLite source archive checksum mismatch")
+          PY
+
+      - name: Extract source
+        run: unzip -q sqlite-src-3550000.zip
+
+      - name: Configure SQLite
+        working-directory: sqlite-src-3550000
+        run: ./configure --enable-all
+
+      - name: Build SQLite library and command-line shell
+        working-directory: sqlite-src-3550000
+        run: make -j2
+
+      - name: Run SQLite regression test suite
+        working-directory: sqlite-src-3550000
+        run: make test
